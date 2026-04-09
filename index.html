@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>王青松的健身日志 - 终极修复版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        
+        :root {
+            --ios-blue: #007aff;
+            --ios-bg: #f2f2f7;
+            --safe-top: env(safe-area-inset-top, 20px);
+            --safe-bottom: env(safe-area-inset-bottom, 20px);
+            --app-height: 100dvh; 
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--ios-bg);
+            color: #1c1c1e;
+            -webkit-font-smoothing: antialiased;
+            height: var(--app-height);
+            overflow: hidden;
+            position: fixed;
+            width: 100%;
+            top: 0;
+            left: 0;
+        }
+
+        #app {
+            max-width: 500px;
+            margin: 0 auto;
+            background: var(--ios-bg);
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        .scroll-container {
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch; 
+            overscroll-behavior-y: contain;
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+
+        input {
+            font-size: 16px !important;
+            transform: scale(1);
+        }
+        
+        input:disabled {
+            background-color: #f3f4f6;
+            color: #9ca3af;
+            border-color: transparent;
+        }
+
+        .active-scale:active { transform: scale(0.96); transition: transform 0.1s; }
+
+        #modal-overlay { z-index: 50; }
+        #modal-card {
+            max-height: 85%;
+            padding-bottom: calc(var(--safe-bottom) + 20px);
+        }
+    </style>
+</head>
+<body ontouchstart="">
+
+    <div id="app">
+        <!-- Header -->
+        <header class="px-6 pb-3 pt-[calc(var(--safe-top)+10px)] bg-white/90 backdrop-blur-md border-b border-gray-200 z-20 flex justify-between items-end flex-shrink-0">
+            <div>
+                <div class="flex items-center space-x-2 mb-1">
+                    <span id="date-display" class="text-blue-600 text-[10px] font-bold uppercase tracking-widest">LOADING...</span>
+                    <div id="connection-status" class="w-2 h-2 rounded-full bg-gray-300"></div>
+                </div>
+                <h1 id="page-title" class="text-2xl font-black tracking-tight text-gray-900">王青松的健身日志 Pro</h1>
+            </div>
+            <button onclick="App.showTips()" class="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-blue-200 active-scale">
+                <i class="fa-solid fa-user-doctor text-sm"></i>
+            </button>
+        </header>
+
+        <!-- Home View -->
+        <div id="view-home" class="flex-1 flex flex-col overflow-hidden relative">
+            <div class="bg-white/50 backdrop-blur-sm z-10 py-3 flex-shrink-0">
+                <div id="tabs-container" class="flex space-x-3 px-4 overflow-x-auto no-scrollbar scroll-smooth"></div>
+            </div>
+            <main id="main-list" class="flex-1 scroll-container px-4 py-4 space-y-4 pb-40">
+                <div class="animate-pulse space-y-4">
+                    <div class="h-24 bg-gray-200 rounded-2xl"></div>
+                    <div class="h-24 bg-gray-200 rounded-2xl"></div>
+                </div>
+            </main>
+        </div>
+
+        <!-- Stats View -->
+        <div id="view-stats" class="flex-1 hidden scroll-container px-4 py-6 pb-40 bg-white">
+            <div class="space-y-6">
+                <div class="bg-blue-50/50 p-6 rounded-3xl border border-blue-100">
+                    <h3 class="text-lg font-bold text-gray-800 mb-4 flex items-center"><i class="fa-solid fa-chart-simple text-blue-500 mr-2"></i>本周完成度</h3>
+                    <div class="h-64 relative"><canvas id="completionChart"></canvas></div>
+                </div>
+                <div class="bg-gray-50 p-6 rounded-3xl border border-gray-100">
+                    <h3 class="text-lg font-bold text-gray-800 mb-2">点评</h3>
+                    <p id="stats-comment" class="text-sm text-gray-500 leading-relaxed">数据加载中...</p>
+                </div>
+                <div class="pt-4">
+                    <button onclick="App.exportData()" class="w-full py-4 bg-green-500 hover:bg-green-600 text-white rounded-2xl font-bold text-lg shadow-xl shadow-green-200 active:scale-[0.98] transition-all flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-file-excel"></i><span>导出 Excel 数据</span>
+                    </button>
+                    <p class="text-center text-xs text-gray-400 mt-3">* 建议每周日导出一次</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab Bar -->
+        <nav class="absolute bottom-0 w-full bg-white/90 backdrop-blur-xl border-t border-gray-200 pb-[calc(var(--safe-bottom)+15px)] pt-3 px-6 flex justify-around items-center z-30">
+            <button onclick="App.setView('home')" class="flex flex-col items-center text-blue-600 active-scale transition-colors w-16" id="nav-home">
+                <i class="fa-solid fa-dumbbell text-xl mb-1"></i><span class="text-[10px] font-bold">训练</span>
+            </button>
+            <button onclick="App.setView('stats')" class="flex flex-col items-center text-gray-400 active-scale transition-colors w-16" id="nav-stats">
+                <i class="fa-solid fa-chart-pie text-xl mb-1"></i><span class="text-[10px] font-bold">统计</span>
+            </button>
+            <button onclick="App.handleReset()" class="flex flex-col items-center text-gray-400 active-scale hover:text-red-500 transition-colors w-16">
+                <i class="fa-solid fa-trash-can text-xl mb-1"></i><span class="text-[10px] font-bold">重置</span>
+            </button>
+        </nav>
+
+        <!-- Modal -->
+        <div id="modal-overlay" class="fixed inset-0 bg-black/40 hidden transition-opacity duration-300 opacity-0" onclick="if(event.target === this) App.closeModal()">
+            <div id="modal-card" class="absolute bottom-0 w-full max-w-[500px] left-1/2 -translate-x-1/2 bg-white rounded-t-[32px] shadow-2xl transform translate-y-full transition-transform duration-300 flex flex-col">
+                <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-white rounded-t-[32px] flex-shrink-0">
+                    <h3 id="modal-title" class="text-lg font-black text-gray-800">--</h3>
+                    <button onclick="App.closeModal()" class="w-8 h-8 rounded-full bg-gray-100 text-gray-500 flex items-center justify-center active-scale"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="scroll-container p-6 space-y-6 flex-1 overflow-y-auto">
+                    <div id="modal-tips" class="bg-blue-50 p-4 rounded-2xl text-blue-800 text-xs font-medium leading-relaxed border-l-4 border-blue-500"></div>
+                    <div class="space-y-3">
+                        <div class="flex text-[10px] font-bold text-gray-400 px-2 uppercase tracking-wider" id="input-headers">
+                            <span class="w-10 text-center">SET</span>
+                            <span class="flex-1 text-center">KG</span>
+                            <span class="flex-1 text-center">REPS</span>
+                        </div>
+                        <div id="modal-inputs" class="space-y-3"></div>
+                    </div>
+                </div>
+                <div class="p-6 border-t border-gray-100 bg-white flex-shrink-0">
+                    <button onclick="App.saveCurrentLog()" class="w-full py-4 bg-blue-600 text-white rounded-2xl font-bold text-lg shadow-xl shadow-blue-200 active:scale-[0.98] transition-all">完成并保存</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 bg-gray-900/95 text-white px-6 py-3 rounded-full text-xs font-bold shadow-2xl pointer-events-none opacity-0 transition-opacity duration-300 z-[100]"><i class="fa-solid fa-circle-check text-green-400 mr-2"></i><span id="toast-msg">操作成功</span></div>
+    </div>
+
+    <script type="module">
+        function fixViewportHeight() {
+            document.documentElement.style.setProperty('--app-height', `${window.innerHeight}px`);
+        }
+        window.addEventListener('resize', fixViewportHeight);
+        window.addEventListener('orientationchange', fixViewportHeight);
+        fixViewportHeight();
+        setInterval(fixViewportHeight, 2000);
+
+        let firebase = {}; let isCloudMode = false;
+        try {
+            const { initializeApp } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js");
+            const { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js");
+            const { getFirestore, doc, setDoc, onSnapshot } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+            if (typeof __firebase_config !== 'undefined') {
+                const config = JSON.parse(__firebase_config);
+                const app = initializeApp(config);
+                firebase = { auth: getAuth(app), db: getFirestore(app), methods: { signInAnonymously, signInWithCustomToken, onAuthStateChanged, doc, setDoc, onSnapshot } };
+                isCloudMode = true;
+            }
+        } catch (e) { console.log("Offline Mode"); }
+
+        const WORKOUT_DB = {
+            1: { title: "胸部 + 三头肌", color: "from-blue-500 to-cyan-500", exercises: [
+                { name: "坐姿推胸机", sets: 4, reps: 12, type: "weighted", icon: "fa-cubes-stacked", detail: "【替代哑铃卧推】调整座椅高度，手柄与胸部中线齐平。向前推起时吐气。这比哑铃更稳。" },
+                { name: "蝴蝶机夹胸", sets: 3, reps: 12, type: "weighted", icon: "fa-users-viewfinder", detail: "【替代哑铃飞鸟】手臂微弯，像抱住一棵大树。挤压胸缝停留1秒。" },
+                { name: "标准俯卧撑", sets: 3, reps: 12, type: "bodyweight", icon: "fa-person-praying", detail: "核心收紧，不要塌腰。如果太累，可做跪姿。" },
+                { name: "龙门架绳索下压", sets: 3, reps: 12, type: "weighted", icon: "fa-arrows-up-to-line", detail: "【替代哑铃臂屈伸】站姿，大臂夹紧身体两侧，只动小臂向下压。" },
+                { name: "椭圆机有氧", sets: 1, reps: "25min", type: "cardio", icon: "fa-stopwatch", detail: "阻力8-10，心率130-150，不要扶手。" },
+                { name: "跑步机有氧", sets: 1, reps: "25min", type: "cardio", icon: "fa-person-running", detail: "建议中等坡度或匀速快走/慢跑，按时长、心率和热量记录即可。" }
+            ]},
+            2: { title: "背部 + 二头肌", color: "from-indigo-500 to-purple-500", exercises: [
+                { name: "高位下拉机", sets: 4, reps: 12, type: "weighted", icon: "fa-angles-down", detail: "宽握杆。下拉时挺胸，想象把肘尖插进裤兜里。" },
+                { name: "坐姿划船机", sets: 3, reps: 12, type: "weighted", icon: "fa-rowing-machine", detail: "胸口顶住靠垫。拉回时肩胛骨后缩夹紧。不要耸肩。" },
+                { name: "单臂哑铃划船", sets: 3, reps: 12, type: "weighted", icon: "fa-hand-back-fist", detail: "一手扶凳。背部平直，哑铃沿大腿外侧提拉。" },
+                { name: "哑铃弯举", sets: 3, reps: 12, type: "weighted", icon: "fa-arm-flex", detail: "大臂夹紧，不要甩。顶峰收缩时转动手腕小指朝上。" },
+                { name: "椭圆机有氧", sets: 1, reps: "25min", type: "cardio", icon: "fa-stopwatch", detail: "HIIT模式：3分钟快+2分钟慢，循环5组。" },
+                { name: "跑步机有氧", sets: 1, reps: "25min", type: "cardio", icon: "fa-person-running", detail: "建议中等坡度或匀速快走/慢跑，按时长、心率和热量记录即可。" }
+            ]},
+            3: { title: "下肢腿部", color: "from-orange-500 to-red-500", exercises: [
+                { name: "双手哑铃深蹲", sets: 4, reps: 12, type: "weighted", icon: "fa-weight-hanging", detail: "【核心主项】双手各持一哑铃垂于体侧。背部挺直，屁股向后坐，膝盖指向脚尖。下蹲至大腿平行地面。" },
+                { name: "哑铃箭步蹲", sets: 3, reps: 12, type: "weighted", icon: "fa-person-walking-arrow-right", detail: "双手持哑铃。向前迈步下蹲，后腿膝盖轻触地面。这是单腿力量之王。" },
+                { name: "坐姿腿屈伸", sets: 3, reps: 12, type: "weighted", icon: "fa-leg-action", detail: "坐在机器上，勾脚尖踢起，大腿前侧收缩停留1秒。" },
+                { name: "哑铃直腿硬拉", sets: 3, reps: 12, type: "weighted", icon: "fa-arrows-down-to-line", detail: "【大腿后侧】双手持哑铃贴着大腿前侧向下滑，腿微弯但不要蹲，感受大腿后侧拉伸，然后臀部发力拉起。" },
+                { name: "椭圆机有氧", sets: 1, reps: "20min", type: "cardio", icon: "fa-stopwatch", detail: "低阻力恢复模式，主要为了排酸。" },
+                { name: "跑步机有氧", sets: 1, reps: "20min", type: "cardio", icon: "fa-person-running", detail: "建议中等坡度或匀速快走/慢跑，按时长、心率和热量记录即可。" }
+            ]},
+            4: { title: "周四恢复有氧", color: "from-gray-400 to-gray-500", exercises: [
+                { name: "椭圆机有氧", sets: 1, reps: "25min", type: "cardio", icon: "fa-stopwatch", detail: "恢复模式即可，按时长、心率和热量记录。" },
+                { name: "跑步机有氧", sets: 1, reps: "25min", type: "cardio", icon: "fa-person-running", detail: "建议轻中强度，按时长、心率和热量记录即可。" }
+            ]},
+            5: { title: "肩膀 + 核心", color: "from-emerald-500 to-teal-500", exercises: [
+                { name: "坐姿推肩机", sets: 4, reps: 12, type: "weighted", icon: "fa-up-long", detail: "【替代哑铃推举】非常安全。向上推起，下放至耳朵高度即可。" },
+                { name: "哑铃侧平举", sets: 3, reps: 15, type: "weighted", icon: "fa-hands-asl-interpreting", detail: "小重量！手肘微弯。像倒水一样侧举，勿耸肩。" },
+                { name: "平板支撑", sets: 3, reps: "35s", type: "time", icon: "fa-minus", detail: "夹臀收腹，不要塌腰！坚持！" },
+                { name: "死虫式", sets: 3, reps: 10, type: "bodyweight", icon: "fa-bug", detail: "腰死贴地，手脚对侧慢伸。" },
+                { name: "椭圆机有氧", sets: 1, reps: "25min", type: "cardio", icon: "fa-stopwatch", detail: "高强模式，保持心率在140-150。" },
+                { name: "跑步机有氧", sets: 1, reps: "25min", type: "cardio", icon: "fa-person-running", detail: "建议中等坡度或匀速快走/慢跑，按时长、心率和热量记录即可。" }
+            ]},
+            6: { title: "周六有氧", color: "from-pink-500 to-rose-500", exercises: [
+                { name: "椭圆机有氧", sets: 1, reps: "30min", type: "cardio", icon: "fa-stopwatch", detail: "周末可做稳定有氧，按时长、心率和热量记录。" },
+                { name: "跑步机有氧", sets: 1, reps: "30min", type: "cardio", icon: "fa-person-running", detail: "周末可做快走/慢跑，按时长、心率和热量记录。" }
+            ]},
+            7: { title: "周日有氧", color: "from-violet-500 to-fuchsia-500", exercises: [
+                { name: "椭圆机有氧", sets: 1, reps: "30min", type: "cardio", icon: "fa-stopwatch", detail: "周末可做稳定有氧，按时长、心率和热量记录。" },
+                { name: "跑步机有氧", sets: 1, reps: "30min", type: "cardio", icon: "fa-person-running", detail: "周末可做快走/慢跑，按时长、心率和热量记录。" }
+            ]}
+        };
+
+        const App = {
+            state: { user: null, selectedDay: new Date().getDay() === 0 ? 7 : new Date().getDay(), logs: {}, modalExIdx: null, currentView: 'home', chart: null },
+            init() {
+                this.loadLocal();
+                this.renderAll();
+                if (isCloudMode) this.initCloud();
+            },
+            loadLocal() { const d = localStorage.getItem('drlog_gym_pro_data'); if(d) this.state.logs = JSON.parse(d); },
+            saveData() { localStorage.setItem('drlog_gym_pro_data', JSON.stringify(this.state.logs)); this.sync(); this.renderMain(); },
+            async initCloud() {
+                const { auth, methods } = firebase;
+                document.getElementById('connection-status').className = "w-2 h-2 rounded-full bg-yellow-400 animate-pulse";
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) await methods.signInWithCustomToken(auth, __initial_auth_token);
+                else await methods.signInAnonymously(auth);
+                methods.onAuthStateChanged(auth, u => { this.state.user = u; if(u) this.listen(); });
+            },
+            listen() {
+                const { db, methods } = firebase;
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default';
+                methods.onSnapshot(methods.doc(db, 'artifacts', appId, 'public', 'data', 'userLogs', this.state.user.uid), s => {
+                    if(s.exists()) {
+                        this.state.logs = { ...this.state.logs, ...JSON.parse(s.data().logs || "{}") };
+                        this.saveData();
+                        document.getElementById('connection-status').className = "w-2 h-2 rounded-full bg-green-500";
+                    }
+                });
+            },
+            sync() {
+                if(!isCloudMode || !this.state.user) return;
+                const { db, methods } = firebase;
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default';
+                document.getElementById('connection-status').className = "w-2 h-2 rounded-full bg-blue-500 animate-pulse";
+                methods.setDoc(methods.doc(db, 'artifacts', appId, 'public', 'data', 'userLogs', this.state.user.uid), { logs: JSON.stringify(this.state.logs) }, { merge: true })
+                    .then(() => setTimeout(() => document.getElementById('connection-status').className = "w-2 h-2 rounded-full bg-green-500", 500));
+            },
+            switchTab(d) { this.state.selectedDay = d; this.renderAll(); },
+            setView(v) {
+                this.state.currentView = v;
+                document.getElementById('view-home').className = v === 'home' ? 'flex-1 flex flex-col overflow-hidden relative' : 'hidden';
+                document.getElementById('view-stats').className = v === 'stats' ? 'flex-1 scroll-container px-4 py-6 pb-40 bg-white' : 'hidden';
+                document.getElementById('nav-home').className = `flex flex-col items-center transition-colors w-16 ${v === 'home' ? 'text-blue-600' : 'text-gray-400'} active-scale`;
+                document.getElementById('nav-stats').className = `flex flex-col items-center transition-colors w-16 ${v === 'stats' ? 'text-blue-600' : 'text-gray-400'} active-scale`;
+                document.getElementById('page-title').innerText = v === 'home' ? '王青松的健身日志 Pro' : '数据统计';
+                if(v==='stats') this.renderStats();
+            },
+            
+            // --- 智能填充逻辑 (终极修复版) ---
+            setupAutoFill() {
+                const rows = document.querySelectorAll('.set-row');
+                if (rows.length < 2) return;
+                
+                const firstRowInputs = rows[0].querySelectorAll('input');
+                firstRowInputs.forEach(input => {
+                    // 防止重复绑定
+                    if (input.dataset.hasListener) return;
+                    input.dataset.hasListener = 'true';
+
+                    input.addEventListener('input', (e) => {
+                        const val = e.target.value;
+                        let selector = '';
+                        // 确定当前输入的是哪种类型
+                        if (input.classList.contains('input-w')) selector = '.input-w';
+                        else if (input.classList.contains('input-r')) selector = '.input-r';
+                        else if (input.classList.contains('input-t')) selector = '.input-t';
+                        else if (input.classList.contains('input-h')) selector = '.input-h';
+                        else if (input.classList.contains('input-c')) selector = '.input-c';
+                        
+                        if (!selector) return;
+
+                        // 遍历后续行
+                        const allRows = document.querySelectorAll('.set-row');
+                        for (let i = 1; i < allRows.length; i++) {
+                            const targetInput = allRows[i].querySelector(selector);
+                            if (targetInput) {
+                                // 核心逻辑：如果值为空，或者它已经被标记为“自动填充”，则更新它
+                                if (targetInput.value === '' || targetInput.dataset.autofilled === 'true') {
+                                    targetInput.value = val;
+                                    targetInput.dataset.autofilled = 'true'; // 标记为“我在跟随大哥”
+                                }
+                            }
+                        }
+                    });
+                });
+
+                // 为后续行绑定“断开跟随”事件
+                for (let i = 1; i < rows.length; i++) {
+                    const inputs = rows[i].querySelectorAll('input');
+                    inputs.forEach(input => {
+                        if (input.dataset.hasBreakListener) return;
+                        input.dataset.hasBreakListener = 'true';
+                        input.addEventListener('input', () => {
+                            // 只要用户手动摸了一下，就移除跟随标记
+                            input.dataset.autofilled = 'false';
+                        });
+                    });
+                }
+            },
+
+            renderSetRow(i, w, r, defaultReps, isBw, isCardio, t, h, c) {
+                if (isCardio) {
+                    return `<div class="flex items-center space-x-2 set-row mb-3">
+                        <div class="w-8 h-12 rounded-xl bg-gray-50 flex items-center justify-center font-bold text-gray-400 border border-gray-100 text-xs">${i}</div>
+                        <input type="number" class="flex-1 bg-gray-50 h-12 rounded-xl text-center font-bold text-sm input-t focus:bg-white border border-transparent focus:border-blue-500 transition-all" placeholder="Min" value="${t || ''}">
+                        <input type="number" class="flex-1 bg-gray-50 h-12 rounded-xl text-center font-bold text-sm input-h focus:bg-white border border-transparent focus:border-blue-500 transition-all" placeholder="BPM" value="${h || ''}">
+                        <input type="number" class="flex-1 bg-gray-50 h-12 rounded-xl text-center font-bold text-sm input-c focus:bg-white border border-transparent focus:border-blue-500 transition-all" placeholder="Kcal" value="${c || ''}">
+                    </div>`;
+                }
+                const wProps = isBw ? 'disabled value="自重" class="flex-1 bg-gray-100 h-12 rounded-xl text-center font-bold text-gray-400 text-sm border border-transparent input-w"' 
+                                    : `value="${w}" placeholder="-" class="flex-1 bg-gray-50 h-12 rounded-xl text-center font-bold text-lg input-w focus:bg-white border border-transparent focus:border-blue-500 transition-all"`;
+                
+                return `<div class="flex items-center space-x-3 set-row mb-3">
+                        <div class="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center font-bold text-gray-400 border border-gray-100">${i}</div>
+                        <input type="text" ${wProps}>
+                        <input type="number" class="flex-1 bg-gray-50 h-12 rounded-xl text-center font-bold text-lg input-r focus:bg-white border border-transparent focus:border-blue-500 transition-all" placeholder="${defaultReps}" value="${r}">
+                    </div>`;
+            },
+
+            addSet(defaultReps, isBw, isCardio) {
+                const wrapper = document.getElementById('add-set-btn-wrapper');
+                const newIndex = document.querySelectorAll('.set-row').length + 1;
+                wrapper.insertAdjacentHTML('beforebegin', this.renderSetRow(newIndex, '', '', defaultReps, isBw, isCardio, '', '', ''));
+                wrapper.querySelector('span').innerText = `增加一组 (当前${newIndex}组)`;
+                this.setupAutoFill(); // 重新绑定事件以支持新增行（如果需要）
+            },
+
+            openModal(idx) {
+                this.state.modalExIdx = idx;
+                const ex = WORKOUT_DB[this.state.selectedDay].exercises[idx];
+                const logs = (this.state.logs[this.state.selectedDay] && this.state.logs[this.state.selectedDay][idx]) || [];
+                
+                document.getElementById('modal-title').innerText = ex.name;
+                document.getElementById('modal-tips').innerHTML = `<i class="fa-solid fa-graduation-cap mr-1"></i> 指引：${ex.detail}`;
+                
+                const isBw = ex.type === 'bodyweight' || ex.type === 'time';
+                const isTime = ex.type === 'time';
+                const isCardio = ex.type === 'cardio';
+
+                const headers = document.getElementById('input-headers');
+                if (isCardio) {
+                    headers.innerHTML = `
+                        <span class="w-8 text-center">SET</span>
+                        <span class="flex-1 text-center">时长 (Min)</span>
+                        <span class="flex-1 text-center">心率 (BPM)</span>
+                        <span class="flex-1 text-center">热量 (Kcal)</span>
+                    `;
+                } else {
+                    headers.innerHTML = `
+                        <span class="w-10 text-center">SET</span>
+                        <span class="flex-1 text-center">重量 (KG)</span>
+                        <span class="flex-1 text-center">${isTime ? "时间 (Secs)" : "次数 (REPS)"}</span>
+                    `;
+                }
+
+                let html = '';
+                const currentSetsCount = Math.max(ex.sets, logs.length);
+                for(let i=1; i<=currentSetsCount; i++) {
+                    const l = logs[i-1] || {w:'', r:'', t:'', h:'', c:''};
+                    html += this.renderSetRow(i, l.w, l.r, ex.reps, isBw, isCardio, l.t, l.h, l.c);
+                }
+
+                html += `<div id="add-set-btn-wrapper" class="pt-2">
+                        <button onclick="App.addSet('${ex.reps}', ${isBw}, ${isCardio})" class="w-full py-3 border-2 border-dashed border-gray-200 text-gray-400 rounded-xl font-bold hover:border-blue-400 hover:text-blue-500 transition-colors flex items-center justify-center space-x-2 active:scale-[0.98]">
+                            <i class="fa-solid fa-plus"></i><span>增加一组 (当前${currentSetsCount}组)</span>
+                        </button>
+                    </div>`;
+
+                document.getElementById('modal-inputs').innerHTML = html;
+                const overlay = document.getElementById('modal-overlay');
+                overlay.classList.remove('hidden');
+                
+                // 启用自动填充
+                this.setupAutoFill();
+
+                setTimeout(() => { overlay.classList.remove('opacity-0'); document.getElementById('modal-card').classList.remove('translate-y-full'); }, 10);
+            },
+            closeModal() {
+                const overlay = document.getElementById('modal-overlay');
+                overlay.classList.add('opacity-0');
+                document.getElementById('modal-card').classList.add('translate-y-full');
+                setTimeout(() => { overlay.classList.add('hidden'); }, 300);
+            },
+            saveCurrentLog() {
+                const ex = WORKOUT_DB[this.state.selectedDay].exercises[this.state.modalExIdx];
+                const isCardio = ex.type === 'cardio';
+                const rows = document.querySelectorAll('.set-row');
+                
+                const newData = Array.from(rows).map(r => {
+                    if (isCardio) {
+                        return { t: r.querySelector('.input-t').value, h: r.querySelector('.input-h').value, c: r.querySelector('.input-c').value };
+                    } else {
+                        return { w: r.querySelector('.input-w').value, r: r.querySelector('.input-r').value };
+                    }
+                });
+
+                if(!this.state.logs[this.state.selectedDay]) this.state.logs[this.state.selectedDay] = {};
+                this.state.logs[this.state.selectedDay][this.state.modalExIdx] = newData;
+                this.saveData();
+                this.closeModal();
+                this.showToast();
+            },
+            handleReset() { if(confirm("确定清空？")) { this.state.logs = {}; this.saveData(); } },
+            showToast() { const t = document.getElementById('toast'); t.classList.remove('opacity-0'); setTimeout(() => t.classList.add('opacity-0'), 2000); },
+            showTips() { alert("寄语：\n器械是新手最好的朋友，轨迹固定，安全高效！"); },
+            renderAll() { this.renderTabs(); this.renderMain(); document.getElementById('date-display').innerText = new Date().toLocaleDateString('zh-CN', {weekday:'long', month:'short', day:'numeric'}); },
+            renderTabs() {
+                document.getElementById('tabs-container').innerHTML = [1,2,3,4,5,6,7].map(d => 
+                    `<button onclick="App.switchTab(${d})" class="flex-shrink-0 px-5 py-2 rounded-full text-sm font-bold transition-all ${this.state.selectedDay === d ? 'bg-black text-white' : 'bg-white text-gray-400 border border-gray-100'}">周${['一','二','三','四','五','六','日'][d-1]}</button>`
+                ).join('');
+            },
+            renderMain() {
+                const data = WORKOUT_DB[this.state.selectedDay];
+                const c = document.getElementById('main-list');
+                if(!data.exercises.length) { c.innerHTML = `<div class="text-center py-20 text-gray-400"><h3>休息日</h3><p class="text-xs">好好睡觉</p></div>`; return; }
+                c.innerHTML = `<div class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 px-1 flex items-center"><span class="w-2 h-2 rounded-full bg-gradient-to-r ${data.color} mr-2"></span>${data.title}</div>` + 
+                data.exercises.map((ex, i) => {
+                    const l = (this.state.logs[this.state.selectedDay] && this.state.logs[this.state.selectedDay][i]);
+                    let done = false;
+                    if (l) {
+                        if (ex.type === 'cardio') done = l.some(x => x.t || x.c);
+                        else done = l.some(x => x.w || x.r);
+                    }
+                    
+                    return `<div onclick="App.openModal(${i})" class="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center space-x-4 mb-4 active:scale-[0.98] transition-transform relative overflow-hidden group">
+                        <div class="w-12 h-12 rounded-xl bg-gray-50 flex items-center justify-center text-blue-500 text-lg group-hover:bg-blue-500 group-hover:text-white transition-colors duration-300"><i class="fa-solid ${ex.icon}"></i></div>
+                        <div class="flex-1"><h3 class="font-bold text-gray-800 text-[15px]">${ex.name}</h3><div class="text-[10px] text-gray-400 mt-1">${ex.sets}组 × ${ex.reps} ${done ? '<span class="text-green-500 ml-2">✓ 已填</span>' : ''}</div></div>
+                        <div class="text-gray-200 ${done ? 'text-green-500' : ''}"><i class="fa-solid fa-circle-check text-xl"></i></div>
+                    </div>`;
+                }).join('');
+            },
+            renderStats() {
+                const ctx = document.getElementById('completionChart').getContext('2d');
+                const days = [1, 2, 3, 4, 5, 6, 7];
+                const labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+                const data = days.map(d => {
+                    const def = WORKOUT_DB[d];
+                    const l = this.state.logs[d] || {};
+                    let c = 0;
+                    def.exercises.forEach((ex, i) => { 
+                        if (l[i]) {
+                            if (ex.type === 'cardio') { if (l[i].some(r => r.t || r.c)) c++; }
+                            else { if (l[i].some(r => r.w || r.r)) c++; }
+                        }
+                    });
+                    return Math.round((c / def.exercises.length) * 100);
+                });
+                const total = data.reduce((a,b)=>a+b, 0) / data.length;
+                document.getElementById('stats-comment').innerText = total > 80 ? "太棒了！你是健身房的王者！" : (total > 0 ? "继续加油，保持节奏！" : "本周还没开始？哪怕只做一个俯卧撑也是开始。");
+                if (this.state.chart) this.state.chart.destroy();
+                this.state.chart = new Chart(ctx, { type: 'bar', data: { labels, datasets: [{ label: '完成度 (%)', data, backgroundColor: 'rgba(59, 130, 246, 0.6)', borderRadius: 6 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100 } } } });
+            },
+            exportData() {
+                if (!confirm("确定导出Excel？")) return;
+                const rows = [["日期/周次", "训练部位", "动作名称", "组序", "重量(KG)/时长(Min)", "次数/心率", "卡路里/备注"]];
+                const dNames = ["", "周一 (胸)", "周二 (背)", "周三 (腿)", "周四 (有氧)", "周五 (肩)", "周六 (有氧)", "周日 (有氧)"];
+                let has = false;
+                for (let d = 1; d <= 7; d++) {
+                    const def = WORKOUT_DB[d];
+                    const l = this.state.logs[d] || {};
+                    def.exercises.forEach((ex, i) => {
+                        const el = l[i];
+                        if (el) el.forEach((set, sIdx) => {
+                            if (ex.type === 'cardio') {
+                                if (set.t || set.c) { 
+                                    has = true; 
+                                    rows.push([dNames[d], def.title, ex.name, sIdx + 1, `${set.t} min`, `${set.h} bpm`, `${set.c} kcal`]); 
+                                }
+                            } else {
+                                if (set.w || set.r) { 
+                                    has = true; 
+                                    rows.push([dNames[d], def.title, ex.name, sIdx + 1, set.w, set.r, ex.detail]); 
+                                }
+                            }
+                        });
+                    });
+                }
+                if (!has) { alert("暂无数据"); return; }
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), "训练记录");
+                XLSX.writeFile(wb, `王青松的健身日志_${new Date().toISOString().slice(0, 10)}.xlsx`);
+            }
+        };
+        window.App = App;
+        App.init();
+    </script>
+</body>
+</html>
